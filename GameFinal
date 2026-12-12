@@ -1,0 +1,245 @@
+import { useEffect, useState } from "react";
+import { useParams, useLocation } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { gameService } from "@/lib/gameService";
+import { GameRoom, Difficulty, Question } from "types";
+import Board from "@/components/Board";
+import Ranking from "@/components/Ranking";
+import QuestionModal from "@/components/QuestionModal";
+import GameOverModal from "@/components/GameOverModal";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useGameState } from "@/hooks/useGameState";
+
+interface GameParams { roomCode: string; }
+
+export default function GameFinal() {
+  const params = useParams<GameParams>();
+  const [, setLocation] = useLocation();
+  const roomCode = (params.roomCode || "").toUpperCase();
+  const [playerId] = useState(() => {
+    const saved = sessionStorage.getItem("nutrigame_player_id");
+    if (saved) return saved;
+    const id = `player_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
+    sessionStorage.setItem("nutrigame_player_id", id);
+    return id;
+  });
+  const [room, setRoom] = useState<GameRoom | null>(null);
+  const [gameEnded, setGameEnded] = useState(false);
+  const [winner, setWinner] = useState<string | null>(null);
+  const [answeredQuestionKey, setAnsweredQuestionKey] = useState<string | null>(null);
+  const gameState = useGameState();
+
+  useEffect(() => {
+    if (!roomCode) return;
+    return gameService.subscribeToRoom(roomCode, updated => {
+      setRoom(updated);
+      if (updated.winnerId) {
+        setGameEnded(true);
+        setWinner(updated.players[updated.winnerId]?.name ?? null);
+      }
+      if (!updated.currentQuestion) {
+        gameState.resetQuestion();
+        gameState.resetDice();
+        setAnsweredQuestionKey(null);
+      }
+    });
+  }, [roomCode]);
+
+  if (!room) return <main className="min-h-screen bg-slate-950 flex items-center justify-center text-white" aria-label="Carregando partida online"><div className="text-center" role="status" aria-live="polite"><div className="text-4xl animate-spin mb-4" aria-hidden="true">⏳</div>Carregando partida...</div></main>;
+
+  const players = Object.values(room.players || {});
+  const currentPlayer = room.players[playerId];
+  const currentTurnPlayer = players.find(p => p.isCurrentTurn);
+  const isCurrentTurn = currentTurnPlayer?.id === playerId;
+  const prisonNotice = room.prisonNotice ?? null;
+  const isPrisonerTurn = prisonNotice?.playerId === playerId && isCurrentTurn;
+  const currentQuestion = room.currentQuestion ?? null;
+  const currentDifficulty = room.currentDifficulty ?? null;
+  const diceValue = room.currentDiceValue ?? 0;
+  const questionKey = `${room.turnStartedAt ?? 0}-${currentQuestion?.q ?? ""}`;
+  const answerResult = room.answerResult ?? null;
+  const isQuestionAnsweredByMe = answeredQuestionKey === questionKey;
+  const isQuestionResolved = Boolean(answerResult) || isQuestionAnsweredByMe;
+
+  const handleRollDice = async () => {
+    if (!isCurrentTurn || isPrisonerTurn || currentQuestion || !currentPlayer) return;
+    const dice = Math.floor(Math.random() * 6) + 1;
+    const start = currentPlayer.position;
+    const target = Math.min(start + dice, room.boardSize - 1);
+    const difficulty: Difficulty = room.boardLevels?.[target] ?? (target % 3 === 0 ? "hard" : target % 2 === 0 ? "medium" : "easy");
+    const question: Question = gameService.getRandomQuestion(difficulty);
+
+    gameState.setDiceValue(dice);
+    gameState.setDiceRolled(true);
+    await gameService.updatePlayerPosition(roomCode, playerId, target);
+    await gameService.publishTurnQuestion(roomCode, question, difficulty, dice, start);
+  };
+
+  const handleAnswerQuestion = async () => {
+    if (
+      !isCurrentTurn ||
+      !currentQuestion ||
+      isQuestionResolved ||
+      gameState.selectedAnswer === null ||
+      !currentPlayer
+    ) {
+      return;
+    }
+
+    // A transação no Firebase define o resultado oficial uma única vez.
+    // Os demais clientes recebem o mesmo answerResult pelo listener da sala.
+    const result = await gameService.resolveQuestion(
+      roomCode,
+      playerId,
+      gameState.selectedAnswer,
+    );
+
+    if (!result) return;
+
+    gameState.setIsCorrect(result.correct);
+    gameState.setAnswered(true);
+    gameState.setFeedback(
+      `${result.correct ? "✅" : "❌"} ${result.playerName} ${result.correct ? "ACERTOU!" : "ERROU!"}`,
+    );
+    setAnsweredQuestionKey(questionKey);
+
+    const startPosition =
+      room.turnStartPosition ?? Math.max(0, currentPlayer.position - result.diceValue);
+
+    if (result.correct) {
+      await gameService.updatePlayerScore(
+        roomCode,
+        playerId,
+        currentPlayer.score + 10,
+      );
+      if (currentPlayer.position >= room.boardSize - 1) {
+        await gameService.setWinner(roomCode, playerId);
+        return;
+      }
+    } else {
+      await gameService.updatePlayerPosition(roomCode, playerId, startPosition);
+    }
+
+    setTimeout(async () => {
+      await gameService.nextTurn(roomCode);
+    }, 2200);
+  };
+
+  return (
+    <main className="min-h-screen bg-slate-950 p-2 sm:p-4 overflow-x-hidden" aria-labelledby="game-title">
+      <a href="#game-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-lg focus:bg-emerald-600 focus:px-4 focus:py-3 focus:text-white">Pular para o conteúdo principal</a>
+      <div id="game-content" className="max-w-7xl mx-auto">
+        <div className="text-center mb-4 sm:mb-8">
+          <h1 id="game-title" className="text-3xl sm:text-5xl font-black text-white mb-2 tracking-tighter">
+            NUTRI<span className="text-emerald-500">GAME</span>
+          </h1>
+          {currentTurnPlayer && (
+            <div className="inline-flex items-center gap-3 bg-slate-900 border border-slate-800 px-6 py-2 rounded-full shadow-2xl">
+              <span className="text-2xl animate-bounce" aria-hidden="true">{currentTurnPlayer.avatar}</span>
+              <p className="text-emerald-400 font-bold uppercase tracking-wider text-sm" role="status" aria-live="polite">
+                {isCurrentTurn ? "Sua vez de jogar!" : `Vez de ${currentTurnPlayer.name}`}
+              </p>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12 lg:gap-4">
+          <div className="lg:col-span-9 order-1 lg:order-1">
+            <Card className="bg-slate-900/50 border-slate-800 p-2 sm:p-6 shadow-2xl backdrop-blur-md" aria-label="Tabuleiro da partida">
+              <Board room={room} />
+            </Card>
+          </div>
+
+          <div className="lg:col-span-3 space-y-4 order-2 lg:order-2">
+            <Card className="bg-slate-900 border-slate-800 p-6 text-center shadow-xl">
+              <h2 className="text-slate-400 text-xs font-bold uppercase mb-4 tracking-widest">Dado</h2>
+              <div className="text-7xl mb-6 filter drop-shadow-[0_0_15px_rgba(255,255,255,0.3)]" role="status" aria-live="polite" aria-label={diceValue ? `Resultado do dado: ${diceValue}` : "O dado ainda não foi jogado"}>
+                {diceValue || "🎲"}
+              </div>
+              <Button 
+                type="button"
+                onClick={handleRollDice}
+                aria-label={currentQuestion ? "Aguardando resposta da pergunta" : isCurrentTurn ? "Jogar o dado" : "Aguarde sua vez para jogar o dado"}
+                disabled={!isCurrentTurn || isPrisonerTurn || !!currentQuestion || gameEnded}
+                className={`w-full py-6 text-lg font-bold transition-all active:scale-95 ${
+                  isCurrentTurn && !currentQuestion
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-[0_0_20px_rgba(16,185,129,0.4)]"
+                    : "bg-slate-800 text-slate-500 cursor-not-allowed"
+                }`}
+              >
+                {currentQuestion ? "Respondendo..." : isPrisonerTurn ? "🔒 Preso nesta rodada" : isCurrentTurn ? "🎲 Jogar Dado" : "Aguarde..."}
+              </Button>
+            </Card>
+
+            <Card className="bg-slate-900 border-slate-800 p-6 shadow-xl">
+              <h2 className="text-slate-400 text-xs font-bold uppercase mb-4 tracking-widest">Placar</h2>
+              <Ranking players={players} boardSize={room.boardSize} />
+            </Card>
+
+            {currentPlayer && (
+              <Card className="bg-emerald-600/10 border-emerald-500/20 p-4 text-center">
+                <p className="text-emerald-500/60 text-[10px] font-bold uppercase tracking-widest">Sua Posição</p>
+                <p className="text-4xl font-black text-white" role="status" aria-live="polite" aria-label={`Sua posição: casa ${currentPlayer.position} de ${room.boardSize - 1}`}>
+                  {currentPlayer.position}<span className="text-emerald-500/40 text-xl">/{room.boardSize - 1}</span>
+                </p>
+              </Card>
+            )}
+          </div>
+        </div>
+
+        <AlertDialog open={Boolean(prisonNotice)}>
+          <AlertDialogContent className="border-amber-500/40 bg-slate-950 text-white">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="text-xl text-amber-400">
+                🔒 Jogador preso
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-base leading-relaxed text-slate-200">
+                O jogador <strong className="text-white">{prisonNotice?.playerName}</strong> está preso e ficará uma rodada sem jogar.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogAction
+                type="button"
+                disabled={!isPrisonerTurn}
+                onClick={() => gameService.confirmPrisonTurn(roomCode, playerId)}
+                className="bg-amber-500 font-bold text-slate-950 hover:bg-amber-400 disabled:cursor-wait disabled:opacity-50"
+              >
+                {isPrisonerTurn ? "OK" : "Aguardando confirmação do jogador"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {currentQuestion && (
+          <QuestionModal
+            question={currentQuestion}
+            difficulty={currentDifficulty}
+            diceValue={diceValue}
+            selectedAnswer={gameState.selectedAnswer}
+            answered={isQuestionResolved}
+            isCorrect={answerResult?.correct ?? gameState.isCorrect}
+            feedback={
+              answerResult
+                ? `${answerResult.correct ? "✅" : "❌"} ${answerResult.playerName} ${answerResult.correct ? "ACERTOU!" : "ERROU!"}`
+                : isCurrentTurn
+                  ? "Escolha uma resposta."
+                  : `${currentTurnPlayer?.name} está respondendo...`
+            }
+            onSelectAnswer={isCurrentTurn && !isQuestionResolved ? gameState.setSelectedAnswer : () => {}}
+            onSubmitAnswer={handleAnswerQuestion}
+          />
+        )}
+        {gameEnded && winner && <GameOverModal winner={winner} onPlayAgain={() => setLocation("/")} />}
+      </div>
+    </main>
+  );
+}
