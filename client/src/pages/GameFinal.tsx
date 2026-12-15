@@ -171,6 +171,23 @@ function makeHelpCard(): HelpCard {
     kind: "eliminate",
   };
 }
+
+function makeQuestionCard(): QuestionCard {
+  const pool = [
+    ...QUESTIONS.easy.map((q) => ({ ...q, difficulty: "Fácil" })),
+    ...QUESTIONS.medium.map((q) => ({ ...q, difficulty: "Média" })),
+    ...QUESTIONS.hard.map((q) => ({ ...q, difficulty: "Difícil" })),
+  ];
+  const question = pool[Math.floor(Math.random() * pool.length)];
+  return {
+    id: crypto.randomUUID(),
+    question: question.q,
+    options: [...question.options],
+    correct: question.correct,
+    explanation: question.explanation,
+    difficulty: question.difficulty,
+  };
+}
 function makeAbilityCard(): AbilityCard {
   const cards: Omit<AbilityCard, "id">[] = [
     {
@@ -262,9 +279,10 @@ function nextTurn(draft: GameData, fromUid: string): string | null {
     const candidate = draft.turnOrder[index];
     const player = draft.players[candidate];
     if (!player || player.eliminated) continue;
-    if ((draft.skipTurns[candidate] ?? 0) > 0) {
-      draft.skipTurns[candidate] -= 1;
-      draft.lastEvent = `${candidate} perdeu o turno por bloqueio.`;
+    const blockedTurns = Math.max(0, Number(draft.skipTurns[candidate] ?? 0));
+    if (blockedTurns > 0) {
+      draft.skipTurns[candidate] = blockedTurns - 1;
+      draft.lastEvent = `${candidate} perdeu o próximo turno por bloqueio.`;
       continue;
     }
     draft.currentTurnUid = candidate;
@@ -1029,12 +1047,12 @@ export default function GameFinal() {
       setSelectedAnswer(null);
       setNotice(
         timedOut
-          ? "Tempo esgotado! Você não respondeu em 30 segundos e perdeu 1 coração."
+          ? "Tempo esgotado! Você perdeu 1 coração e recebeu 1 carta extra de pergunta."
           : correct
             ? usedHelp
               ? "Resposta correta! Você ganhou 1 moeda."
               : "Resposta correta! Você ganhou 2 moedas e uma carta de ajuda."
-            : "Resposta incorreta. Você perdeu 1 coração e o turno.",
+            : "Resposta incorreta. Você perdeu 1 coração e recebeu 1 carta extra de pergunta.",
       );
 
       try {
@@ -1042,7 +1060,9 @@ export default function GameFinal() {
           [challengePath(code, user.uid)]: null,
         };
 
-        if (rewardHelp) {
+        // Quem acerta sem ajuda recebe Ajuda; quem erra recebe uma nova
+        // carta de pergunta. O mesmo vale para o tempo esgotado.
+        if (rewardHelp || !correct) {
           const latest = await get(ref(database, uidPath(code, user.uid)));
           const latestHand = latest.exists()
             ? normalizeHand(latest.val())
@@ -1050,7 +1070,12 @@ export default function GameFinal() {
 
           updates[uidPath(code, user.uid)] = {
             ...latestHand,
-            help: [...latestHand.help, makeHelpCard()],
+            help: rewardHelp
+              ? [...latestHand.help, makeHelpCard()]
+              : latestHand.help,
+            questions: !correct
+              ? [...latestHand.questions, makeQuestionCard()]
+              : latestHand.questions,
           };
         }
 
@@ -1198,10 +1223,19 @@ export default function GameFinal() {
             !target.eliminated &&
             !reflected
           ) {
-            if (target.shields > 0) target.shields -= 1;
-            else
+            if (target.shields > 0) {
+              target.shields -= 1;
+              current.lastEvent = `${lobby?.players?.[selectedAbilityTarget]?.name ?? "O adversário"} usou um escudo e bloqueou a habilidade.`;
+            } else {
+              if (!current.skipTurns || typeof current.skipTurns !== "object")
+                current.skipTurns = {};
               current.skipTurns[selectedAbilityTarget] =
-                (current.skipTurns[selectedAbilityTarget] ?? 0) + 1;
+                Math.max(
+                  0,
+                  Number(current.skipTurns[selectedAbilityTarget] ?? 0),
+                ) + 1;
+              current.lastEvent = `${lobby?.players?.[user.uid]?.name ?? "Um jogador"} bloqueou ${lobby?.players?.[selectedAbilityTarget]?.name ?? "um adversário"}. Ele perderá o próximo turno.`;
+            }
           }
           if (
             card.kind === "steal" &&
