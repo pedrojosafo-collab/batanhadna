@@ -160,6 +160,13 @@ export default function Manual() {
           </Section>
 
           <Section icon="❓" title="4. Como funcionam os desafios">
+            <p className="mb-4 text-sm leading-6 text-slate-300">
+              As cartas trazem perguntas de <strong className="text-white">Conhecimentos Gerais</strong>,
+              com temas como história, geografia, ciências, tecnologia, cultura,
+              literatura e atualidades. As dificuldades são divididas em Fácil,
+              Médio e Difícil: as perguntas ficam progressivamente mais
+              desafiadoras conforme o nível.
+            </p>
             <ol className="list-decimal space-y-2 pl-5">
               <li>
                 O desafiante escolhe uma carta de pergunta da própria mão.
