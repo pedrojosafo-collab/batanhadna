@@ -161,8 +161,9 @@ export default function Manual() {
 
           <Section icon="❓" title="4. Como funcionam os desafios">
             <p className="mb-4 text-sm leading-6 text-slate-300">
-              As cartas trazem perguntas de <strong className="text-white">Conhecimentos Gerais</strong>,
-              com temas como história, geografia, ciências, tecnologia, cultura,
+              As cartas trazem perguntas de{" "}
+              <strong className="text-white">Conhecimentos Gerais</strong>, com
+              temas como história, geografia, ciências, tecnologia, cultura,
               literatura e atualidades. As dificuldades são divididas em Fácil,
               Médio e Difícil: as perguntas ficam progressivamente mais
               desafiadoras conforme o nível.
@@ -392,7 +393,8 @@ export default function Manual() {
         <footer className="mt-8 flex flex-col items-center gap-3 border-t border-white/10 py-6 text-center">
           <p className="text-sm font-bold text-slate-300">BATALHA DNA</p>
           <p className="text-xs text-slate-500">
-            Manual do jogador • Divirta-se e boa partida!
+            © 2026 Batalha DNA — Desenvolvido por Pedro Neto. Todos os direitos
+            reservados.
           </p>
           <button
             type="button"
