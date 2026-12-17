@@ -50,7 +50,6 @@ export default function Home() {
           <div className="min-w-0">
             <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-amber-300/20 bg-amber-300/10 px-4 py-2 text-sm font-semibold text-amber-200">
               <span>🏆</span>
-              Estratégia, conhecimento e sobrevivência
             </div>
             <h1 className="max-w-3xl text-4xl font-black leading-[1.04] tracking-tight sm:text-6xl lg:text-7xl">
               Suas cartas.
@@ -71,7 +70,7 @@ export default function Home() {
                 htmlFor="player-name"
                 className="mb-2 block text-xs font-bold uppercase tracking-[.2em] text-slate-400"
               >
-                Como quer ser chamado?
+                Coloque seu nome.
               </label>
               <input
                 id="player-name"
@@ -187,7 +186,8 @@ export default function Home() {
           </div>
         </section>
         <footer className="pb-3 text-center text-xs text-slate-600">
-          Batalha de Cartas • Protótipo inicial
+          © 2026 Batalha DNA — Desenvolvido por Pedro Neto. Todos os direitos
+          reservados.
         </footer>
       </div>
     </main>
